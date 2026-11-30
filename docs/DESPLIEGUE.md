@@ -19,7 +19,7 @@ La web nunca ejecuta conectores en producción (`WORKER_INLINE=false`): solo cre
 ## 2. Vercel
 
 1. *Add New → Project* → importar el repo de GitHub.
-2. Variables de entorno: `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET` (aleatorio, 32+ caracteres), `APP_URL` (la URL de Vercel o tu dominio), `PAYMENT_PROVIDER=mock`, `EMAIL_PROVIDER=console`, `WORKER_INLINE=false`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET=documentos`.
+2. Variables de entorno: `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET` (aleatorio, 32+ caracteres), `APP_URL` (la URL de Vercel o tu dominio), `PAYMENT_PROVIDER=mock`, `EMAIL_PROVIDER=console`, `WORKER_INLINE=false`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET=documentos` y `CARDDA_WEBHOOK_SECRET` (el webhook de códigos de Cardda es `https://<tu-app>/api/webhooks/cardda`; sin el secreto responde 503).
 3. Deploy. En producción, `npm run vercel-build` aplica las migraciones y el seed (idempotente) antes de `next build`; las vistas previas solo construyen.
 
 ## 3. Motor en Cloud Run (Santiago)

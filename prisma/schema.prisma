@@ -249,3 +249,19 @@ model AgentMemory {
   lessons      Json      @default("[]") // últimos fallos: [{ fecha, motivo, resumen }]
   updatedAt    DateTime  @updatedAt
 }
+
+// Códigos de verificación (3-D Secure) que Cardda reenvía por webhook desde el SMS de cada tarjeta virtual.
+// El motor espera el código de su tarjeta después de pagar y lo marca usado para no repetirlo.
+model CardVerificationCode {
+  id           String    @id // id del mensaje en Cardda: deduplica los reintentos
+  vendorCardId String
+  fromPhone    String?
+  toPhone      String?
+  body         String // SMS completo, tal como llega
+  code         String? // dígitos extraídos del SMS (null si no se reconoció)
+  sentAt       DateTime // created_at de Cardda
+  receivedAt   DateTime  @default(now())
+  usedAt       DateTime?
+
+  @@index([vendorCardId, receivedAt])
+}
