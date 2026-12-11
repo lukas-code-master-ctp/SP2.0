@@ -18,6 +18,8 @@ const ITEM = {
   REQUIERE_ACCION: { tone: "info", icon: Eye },
   FALLIDO: { tone: "warning", icon: RefreshCw },
   NO_APLICA: { tone: "neutral", icon: CircleMinus },
+  ESPERANDO_PAGO: { tone: "warning", icon: CreditCard },
+  EN_EMISOR: { tone: "progress", icon: Clock },
 } as const;
 
 const REQUEST = {

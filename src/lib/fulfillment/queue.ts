@@ -4,10 +4,10 @@ import { prisma } from "../db";
 // Cola de trabajos sobre Postgres. Varios workers pueden tomar trabajos en paralelo sin pisarse.
 const STALE_LOCK_MINUTES = 10;
 
-export async function enqueueDocumentJobs(requestId: string, itemIds: string[]) {
+export async function enqueueDocumentJobs(requestId: string, itemIds: string[], runAt?: Date) {
   if (itemIds.length === 0) return;
   await prisma.job.createMany({
-    data: itemIds.map((itemId) => ({ type: "OBTENER_DOCUMENTO", requestId, itemId })),
+    data: itemIds.map((itemId) => ({ type: "OBTENER_DOCUMENTO", requestId, itemId, ...(runAt ? { runAt } : {}) })),
   });
 }
 

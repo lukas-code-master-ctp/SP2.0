@@ -17,4 +17,6 @@ export const ITEM_STATUS_LABEL: Record<ItemStatus, string> = {
   REQUIERE_ACCION: "En revisión",
   NO_APLICA: "No aplica",
   FALLIDO: "Reintentando",
+  ESPERANDO_PAGO: "Falta tu pago",
+  EN_EMISOR: "En el Conservador",
 };

@@ -1,6 +1,6 @@
 import type { Job } from "@prisma/client";
 import { prisma } from "../db";
-import { requestReadyEmail, sendEmail } from "../email";
+import { issuerPaymentEmail, requestReadyEmail, sendEmail } from "../email";
 import { requestFolder, saveFile } from "../storage";
 import { claimNextJob, completeJob, enqueueDocumentJobs, failJob, retryJobLater } from "./queue";
 import type { AgentDocument } from "./agent/explorer";
@@ -8,7 +8,7 @@ import { obtainWithAgent, SiteDownError } from "./agent/self-heal";
 import { ownerRut } from "./connectors/sii-avaluo";
 import { isCompanyRut } from "../rut";
 import { connectorFor } from "./registry";
-import type { Connector, ConnectorContext, ConnectorResult, PropertyRef } from "./types";
+import { isWaiting, type Connector, type ConnectorContext, type ConnectorResult, type PropertyRef, type WaitingResult } from "./types";
 
 export const MAX_ATTEMPTS = 3;
 const CONNECTOR_TIMEOUT_MS = 3 * 60_000;
@@ -136,7 +136,11 @@ async function runJob(job: Job) {
 
   let result: ConnectorResult;
   try {
-    const ctx: ConnectorContext = { property, save: (name, content) => saveFile(folder, name, content), log };
+    const previous =
+      item.externalRef && item.externalSince
+        ? { externalRef: item.externalRef, paymentUrl: item.paymentUrl, paymentExpiresAt: item.paymentExpiresAt, since: item.externalSince }
+        : null;
+    const ctx: ConnectorContext = { property, previous, save: (name, content) => saveFile(folder, name, content), log };
     // Una empresa no se casa: no tiene sentido mandar al agente al Registro Civil.
     result =
       documentType.code === "MATRIMONIO" && propietarioRun && isCompanyRut(propietarioRun)
@@ -161,6 +165,11 @@ async function runJob(job: Job) {
     return;
   }
 
+  if (isWaiting(result)) {
+    await waitOnIssuer(job, item, result, { email: request.user.email, number: request.number, docName: documentType.name }, log);
+    return;
+  }
+
   log(result.status === "OBTENIDO" ? "Obtenido." : `${result.status === "NO_APLICA" ? "No aplica" : "Requiere acción"}: ${result.detail ?? ""}`);
   await prisma.requestItem.update({
     where: { id: item.id },
@@ -181,6 +190,42 @@ async function runJob(job: Job) {
 }
 
 /**
+ * El documento quedó esperando al emisor: el pago del cliente o que el emisor lo prepare. Se guarda el trámite y
+ * se programa un trabajo nuevo para revisarlo más tarde (uno nuevo para no gastar los reintentos por errores).
+ */
+async function waitOnIssuer(
+  job: Job,
+  item: { id: string; requestId: string; status: string; paymentUrl: string | null; externalSince: Date | null },
+  result: WaitingResult,
+  who: { email: string; number: number; docName: string },
+  log: (m: string) => void,
+) {
+  const payment = result.status === "ESPERANDO_PAGO" ? result.payment : null;
+  const newLink = Boolean(payment && payment.url !== item.paymentUrl);
+  log(`${result.status === "ESPERANDO_PAGO" ? "Esperando el pago del cliente" : "En el emisor"}: ${result.detail}`);
+  await prisma.requestItem.update({
+    where: { id: item.id },
+    data: {
+      status: result.status,
+      detail: result.detail,
+      // Sin referencia (p. ej., la compra se arma más tarde) no hay trámite abierto que revisar.
+      externalRef: result.externalRef || null,
+      externalSince: result.externalRef ? (item.externalSince ?? new Date()) : null,
+      ...(payment ? { paymentUrl: payment.url, paymentAmount: payment.amount, paymentExpiresAt: payment.expiresAt } : {}),
+      ...(result.status === "EN_EMISOR" ? { paymentUrl: null, paymentExpiresAt: null } : {}),
+    },
+  });
+  if (payment && newLink) {
+    await event(item.requestId, "PAGO_EMISOR", `${who.docName}: falta pagar los derechos del emisor con el enlace de pago.`);
+    await sendEmail(issuerPaymentEmail(who.email, who.number, item.requestId, who.docName, payment.amount, payment.expiresAt));
+  } else if (result.status === "EN_EMISOR" && item.status !== "EN_EMISOR") {
+    await event(item.requestId, "EN_EMISOR", `${who.docName}: ${result.detail}`);
+  }
+  await completeJob(job.id);
+  await enqueueDocumentJobs(item.requestId, [item.id], new Date(Date.now() + result.recheckMs));
+}
+
+/**
  * Primero el conector fijo (rápido y barato). Si no existe, falla o no lo logra, entra el agente de IA, que
  * recuerda lo que funcionó antes y reintenta solo cuando puede corregirse (ver agent/self-heal.ts).
  */
@@ -192,7 +237,8 @@ async function obtain(
   if (fixed) {
     try {
       const result = await withTimeout(fixed.obtain(ctx), fixed.timeoutMs ?? CONNECTOR_TIMEOUT_MS);
-      if (result.status === "OBTENIDO" || !agentDoc) return result;
+      // Esperar un pago o al emisor no es una falla: el agente no tiene nada que hacer ahí.
+      if (result.status === "OBTENIDO" || isWaiting(result) || !agentDoc) return result;
       ctx.log(`El conector fijo no lo logró (${result.detail}); entra el agente.`);
     } catch (e) {
       if (!agentDoc) throw e;

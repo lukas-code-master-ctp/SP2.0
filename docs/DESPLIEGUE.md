@@ -66,6 +66,8 @@ COMPANY_REP_NAME: "..."           # representante: sitios que rechazan el RUT de
 COMPANY_REP_RUN: "..."
 COMPANY_REP_DOC: "..."           # número de documento (serie) de su cédula (Registro Civil)
 TWOCAPTCHA_API_KEY: "..."        # 2captcha.com: resuelve el reCAPTCHA del aseo de Las Condes
+CBRS_EMAIL: "documentos@smartprop.io"  # cuenta del motor en conservador.cl (dominio vigente y GP)
+CBRS_PASSWORD: "..."
 WORKER_CONCURRENCY: "3"
 ```
 
