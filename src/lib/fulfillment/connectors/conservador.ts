@@ -1,9 +1,12 @@
 import { readFile } from "node:fs/promises";
+import { siiDireccion } from "./sii-avaluo";
 import { contextOptions } from "../browser";
 import { proxyFor } from "../proxy";
 import type { Connector, ConnectorContext, ConnectorResult } from "../types";
 import {
+  candidatas,
   caratulasFromHrefs,
+  type FilaIndice,
   compraFromUrl,
   endOfSantiagoDay,
   estadoCompra,
@@ -26,6 +29,11 @@ const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 /** Cuántos días se renueva el enlace vencido antes de dejarlo para revisión. */
 const MAX_DIAS_PAGO = 7;
+/** Desde qué año se busca la inscripción en el Índice (es lo más antiguo que ofrece el sitio). */
+const PRIMER_ANIO_INDICE = 1945;
+type Inscripcion = { foja: string; numero: string; anio: number };
+/** Inscripciones ya encontradas por solicitud: dominio y GP comparten la búsqueda. */
+const encontradas = new Map<number, Inscripcion>();
 /** Cuántos días se espera al Conservador después del pago. */
 const MAX_DIAS_EMISOR = 10;
 
@@ -42,7 +50,8 @@ function conservador(documentCode: keyof typeof TRAMITES): Connector {
   return {
     documentCode,
     name: `Conservador de Santiago · ${tramite.nombre}`,
-    timeoutMs: 8 * MIN,
+    // La búsqueda en el Índice recorre los años uno a uno.
+    timeoutMs: 20 * MIN,
     noAgent: true,
     obtain: (ctx) => serialized(() => obtain(documentCode, ctx)),
   };
@@ -51,7 +60,7 @@ function conservador(documentCode: keyof typeof TRAMITES): Connector {
 export const conservadorDominio = conservador("DOMINIO_VIGENTE");
 export const conservadorGp = conservador("GP_30");
 
-async function obtain(documentCode: string, { property, previous, save, log }: ConnectorContext): Promise<ConnectorResult> {
+async function obtain(documentCode: string, { property, previous, save, log, saveInscripcion }: ConnectorContext): Promise<ConnectorResult> {
   const tramite = TRAMITES[documentCode];
   if (!inCbrsJurisdiction(property.comuna)) {
     return { status: "REQUIERE_ACCION", detail: `${property.comuna} no es del Conservador de Santiago: se pide en el conservador de esa comuna.` };
@@ -61,9 +70,15 @@ async function obtain(documentCode: string, { property, previous, save, log }: C
     return { status: "REQUIERE_ACCION", detail: "Faltan las credenciales del Conservador (CBRS_EMAIL y CBRS_PASSWORD)." };
   }
   const now = new Date();
-  if (!previous && (!property.foja || !property.inscripcionNumero || !property.inscripcionAnio)) {
-    return { status: "REQUIERE_ACCION", detail: "Falta la foja, el número o el año de la inscripción para pedirlo al Conservador." };
-  }
+  let ins: Inscripcion | null =
+    property.foja && property.inscripcionNumero && property.inscripcionAnio
+      ? { foja: property.foja, numero: property.inscripcionNumero, anio: property.inscripcionAnio }
+      : (encontradas.get(property.requestNumber) ?? null);
+  const sinDatos: ConnectorResult = {
+    status: "REQUIERE_ACCION",
+    detail: "Falta la foja, número y año de la inscripción, o el nombre del propietario para buscarla en el Conservador.",
+  };
+  if (!previous && !ins && !property.propietarioNombre) return sinDatos;
   // Una compra nueva vence a medianoche y le manda un correo al cliente para que pague: de noche se deja para las 8:00.
   const night = santiagoHour(now) < 8 || santiagoHour(now) >= 22;
   const waitMorning = (ref: string, detail: string): ConnectorResult => ({ status: "EN_EMISOR", detail, externalRef: ref, recheckMs: msUntilMorning(now) });
@@ -133,9 +148,7 @@ async function obtain(documentCode: string, { property, previous, save, log }: C
       if (previous && now.getTime() - previous.since.getTime() > MAX_DIAS_PAGO * DAY) {
         return { status: "REQUIERE_ACCION", detail: `Nadie pagó la compra del Conservador en ${MAX_DIAS_PAGO} días. Pídela de nuevo si aún la necesitas.` };
       }
-      if (!property.foja || !property.inscripcionNumero || !property.inscripcionAnio) {
-        return { status: "REQUIERE_ACCION", detail: "Falta la foja, el número o el año de la inscripción para pedirlo al Conservador." };
-      }
+      if (!ins && !property.propietarioNombre) return sinDatos;
       if (estado === "PENDIENTE") {
         // Sigue vigente pero no guardamos el enlace: se toma de esta misma compra.
         const url = await captureTgrUrl();
@@ -144,6 +157,15 @@ async function obtain(documentCode: string, { property, previous, save, log }: C
       if (night) return waitMorning(ref, "El enlace de pago del Conservador venció. A las 8:00 te mandamos uno nuevo.");
       ref = null;
     }
+
+    if (!ins) {
+      const found = await buscarEnIndice(property.propietarioNombre!);
+      if ("status" in found) return found;
+      ins = found;
+      encontradas.set(property.requestNumber, ins);
+      await saveInscripcion?.({ foja: ins.foja, numero: ins.numero, anio: ins.anio }).catch(() => undefined);
+    }
+    const { foja, numero, anio } = ins;
 
     // Compra nueva. Primero se vacía el carro por si quedó algo de un intento cortado.
     await page.goto(`${BASE}/carro`, { waitUntil: "domcontentloaded", timeout: 60_000 });
@@ -155,12 +177,12 @@ async function obtain(documentCode: string, { property, previous, save, log }: C
       await page.waitForTimeout(2_000);
     }
 
-    log(`Conservador: pidiendo ${tramite.nombre} foja ${property.foja} n° ${property.inscripcionNumero} año ${property.inscripcionAnio}`);
+    log(`Conservador: pidiendo ${tramite.nombre} foja ${foja} n° ${numero} año ${anio}`);
     await page.goto(`${BASE}/tramites-en-linea/propiedad-hipotecas-prohibiciones/${tramite.slug}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.getByText("Comunas CBRS").first().click({ timeout: 45_000 });
-    await page.fill("#input-fojas-2", String(property.foja));
-    await page.fill("#input-numero-2", String(property.inscripcionNumero));
-    await page.fill("#input-ano-2", String(property.inscripcionAnio));
+    await page.fill("#input-fojas-2", foja);
+    await page.fill("#input-numero-2", numero);
+    await page.fill("#input-ano-2", String(anio));
     await page.getByRole("button", { name: /Agregar al carro/i }).click();
     const added = await Promise.race([
       page.getByText(/no ha sido encontrada/i).first().waitFor({ timeout: 45_000 }).then(() => "no-existe" as const),
@@ -170,7 +192,7 @@ async function obtain(documentCode: string, { property, previous, save, log }: C
     if (added === "no-existe") {
       return {
         status: "REQUIERE_ACCION",
-        detail: `El Conservador no encuentra la inscripción foja ${property.foja} n° ${property.inscripcionNumero} año ${property.inscripcionAnio}. Revisa los datos.`,
+        detail: `El Conservador no encuentra la inscripción foja ${foja} n° ${numero} año ${anio}. Revisa los datos.`,
       };
     }
     if (!added) {
@@ -189,6 +211,63 @@ async function obtain(documentCode: string, { property, previous, save, log }: C
     const total = parseTotal(await bodyText());
     log(`Conservador: compra ${ref} creada${total ? ` por $${total}` : ""}${expiredBefore ? " (la anterior venció)" : ""}`);
     return waitingPayment(ref, await captureTgrUrl(), total);
+
+    /**
+     * Busca la última inscripción del propietario en el Índice del Registro de Propiedad (nombre, comuna y año),
+     * del año actual hacia atrás, y se queda con la que tiene la dirección del rol según el SII.
+     */
+    async function buscarEnIndice(nombre: string): Promise<Inscripcion | ConnectorResult> {
+      const direccion = await siiDireccion(property.comuna, property.manzana, property.predio).catch(() => null);
+      if (!direccion) {
+        return { status: "REQUIERE_ACCION", detail: "El SII no entregó la dirección del rol para buscar la inscripción en el Conservador." };
+      }
+      log(`Conservador: buscando la inscripción de "${nombre}" en ${property.comuna} (${direccion})`);
+      await page.goto(`${BASE}/consultas-en-linea/indices/indice-del-registro-de-propiedad`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await page.getByRole("button", { name: /Apellidos, Comuna y A/i }).click({ timeout: 45_000 });
+      const form = page.getByRole("region", { name: /apellidos, comuna y a/i });
+      await form.getByLabel(/Nombre - Apellidos/i).fill(nombre);
+      const comunaSelect = form.getByLabel(/Comuna/i);
+      const comunaValue = await comunaSelect.evaluate(
+        (el, c) => {
+          const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/gi, "").toLowerCase();
+          return [...(el as HTMLSelectElement).options].find((o) => plain(o.text) === plain(c))?.value ?? null;
+        },
+        property.comuna,
+      );
+      if (!comunaValue) return { status: "REQUIERE_ACCION", detail: `El Índice del Conservador no tiene la comuna ${property.comuna}.` };
+      await comunaSelect.selectOption(comunaValue);
+      const anioSelect = form.getByLabel(/A[ñn]o/i);
+
+      for (let anio = new Date().getFullYear(); anio >= PRIMER_ANIO_INDICE; anio--) {
+        await anioSelect.selectOption(String(anio));
+        const done = page.waitForResponse((r) => r.url().includes("/api/v1/propiedad/indice/"), { timeout: 60_000 }).catch(() => null);
+        await page.getByRole("button", { name: /^Buscar$/ }).last().click();
+        await done;
+        await page.waitForTimeout(1_000);
+        const filas: FilaIndice[] = await page.$$eval("table tbody tr", (trs) =>
+          trs.map((tr) => {
+            const td = [...tr.querySelectorAll("th, td")].map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim());
+            return { foja: td[0] ?? "", numero: td[1] ?? "", anio: Number(td[2]), nombre: td[3] ?? "", direccion: td[4] ?? "", naturaleza: td[5] ?? "" };
+          }),
+        );
+        const match = candidatas(filas.filter((f) => /^\d+$/.test(f.foja) && f.anio === anio), direccion);
+        if (match.length === 1) {
+          const m = match[0];
+          log(`Conservador: inscripción encontrada foja ${m.foja} n° ${m.numero} año ${m.anio} (${m.direccion})`);
+          return { foja: m.foja, numero: m.numero, anio: m.anio };
+        }
+        if (match.length > 1) {
+          const lista = match.map((m) => `foja ${m.foja} n° ${m.numero} año ${m.anio}`).join("; ");
+          return { status: "REQUIERE_ACCION", detail: `Hay más de una inscripción posible en el Conservador (${lista}). Indica cuál es.` };
+        }
+        await page.getByRole("button", { name: /Cerrar resultados/i }).click({ timeout: 3_000 }).catch(() => undefined);
+      }
+      await snap("indice");
+      return {
+        status: "REQUIERE_ACCION",
+        detail: `No encontramos en el Índice del Conservador una inscripción de "${nombre}" con la dirección ${direccion}. Revisa el nombre o indica la foja.`,
+      };
+    }
 
     /** "Pagar en Tesorería" pide el enlace a la API y redirige a pagos.tgr.cl; se toma la URL sin cargar la TGR. */
     async function captureTgrUrl(): Promise<string> {

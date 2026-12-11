@@ -50,3 +50,24 @@ describe("conservador", () => {
     expect(caratulasFromHrefs(["/usuario/mi-cuenta/caratulas/987", "/x", "/usuario/mi-cuenta/caratulas/987"])).toEqual(["987"]);
   });
 });
+
+import { candidatas, mismaDireccion } from "./conservador-util";
+
+describe("búsqueda en el Índice", () => {
+  it("compara la dirección del SII con la del Conservador", () => {
+    expect(mismaDireccion("AV.APOQUINDO 4501 LC 1 SB 1/PISO 1", "AVENIDA APOQUINDO 4501 LOCAL 1")).toBe(true);
+    expect(mismaDireccion("AV.APOQUINDO 4501 LC 1", "AVENIDA APOQUINDO 4511 LOCAL 1")).toBe(false);
+    expect(mismaDireccion("LATADIA 4277 DP 403", "LATADIA 4277 DEPARTAMENTO 403")).toBe(true);
+    expect(mismaDireccion("SIN NUMERO", "LATADIA 4277")).toBe(false);
+  });
+
+  it("descarta las ventas del propietario y las repetidas", () => {
+    const base = { nombre: "X", anio: 2023, direccion: "LATADIA 4277 DEPARTAMENTO 403" };
+    const filas = [
+      { ...base, foja: "1", numero: "2", naturaleza: "COMPRAVENTA Comprador" },
+      { ...base, foja: "1", numero: "2", naturaleza: "COMPRAVENTA Comprador" },
+      { ...base, foja: "3", numero: "4", naturaleza: "COMPRAVENTA Vendedor" },
+    ];
+    expect(candidatas(filas, "LATADIA 4277 DP 403").map((f) => f.foja)).toEqual(["1"]);
+  });
+});

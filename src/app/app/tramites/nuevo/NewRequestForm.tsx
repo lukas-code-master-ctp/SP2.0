@@ -111,9 +111,17 @@ export function NewRequestForm({ procedures, regions }: Props) {
         <div className="sm:col-span-3">
           <SectionTitle n={4}>Propietario <span className="font-normal text-slate-400">(opcional)</span></SectionTitle>
           <p className="mt-1 pl-10 text-sm text-slate-600">
-            Algunos certificados, como el de matrimonio, se piden con el RUN del propietario. Si no lo tienes, los
-            gestionamos nosotros.
+            Con el nombre buscamos la inscripción en el Conservador si no tienes la foja. El RUN sirve para certificados
+            como el de matrimonio. Si no los tienes, los gestionamos nosotros.
           </p>
+        </div>
+        <div className="sm:col-span-2">
+          <Field
+            label="Nombre o razón social del propietario"
+            name="propietarioNombre"
+            placeholder="Juan Pérez Soto"
+            error={e?.propietarioNombre}
+          />
         </div>
         <Field label="RUN del propietario" name="propietarioRun" placeholder="12.345.678-9" error={e?.propietarioRun} />
       </section>

@@ -40,6 +40,12 @@ const newRequestSchema = z.object({
       }
       return year;
     }),
+  propietarioNombre: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((v) => v || null),
   propietarioRun: z
     .string()
     .trim()
@@ -59,7 +65,7 @@ export async function createRequest(_: FormState, formData: FormData): Promise<F
   const user = await requireOnboardedUser();
   const parsed = newRequestSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
-  const { procedure: code, regionId, comunaId, rol, foja, inscripcionNumero, inscripcionAnio, propietarioRun } = parsed.data;
+  const { procedure: code, regionId, comunaId, rol, foja, inscripcionNumero, inscripcionAnio, propietarioRun, propietarioNombre } = parsed.data;
 
   const comuna = await prisma.comuna.findUnique({ where: { id: comunaId } });
   if (!comuna || comuna.regionId !== regionId) return { fieldErrors: { comunaId: ["Comuna inválida"] } };
@@ -94,6 +100,7 @@ export async function createRequest(_: FormState, formData: FormData): Promise<F
         inscripcionNumero,
         inscripcionAnio,
         propietarioRun,
+        propietarioNombre,
         ...totals,
         items: { create: items },
         events: { create: { type: "CREADA", message: "Solicitud creada." } },

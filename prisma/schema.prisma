@@ -162,6 +162,7 @@ model Request {
   inscripcionNumero String?
   inscripcionAnio   Int?
   propietarioRun    String? // opcional: algunos certificados (p. ej. matrimonio) son del propietario
+  propietarioNombre String? // opcional: con él se busca la foja en el Índice del Conservador
   includeReport     Boolean       @default(false)
   documentsTotal    Int           @default(0)
   reportTotal       Int           @default(0)

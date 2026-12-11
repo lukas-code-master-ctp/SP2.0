@@ -126,6 +126,7 @@ async function runJob(job: Job) {
     inscripcionNumero: request.inscripcionNumero,
     inscripcionAnio: request.inscripcionAnio,
     propietarioRun,
+    propietarioNombre: request.propietarioNombre,
   };
   const folder = request.folderPath ?? requestFolder(request.number);
 
@@ -140,7 +141,16 @@ async function runJob(job: Job) {
       item.externalRef && item.externalSince
         ? { externalRef: item.externalRef, paymentUrl: item.paymentUrl, paymentExpiresAt: item.paymentExpiresAt, since: item.externalSince }
         : null;
-    const ctx: ConnectorContext = { property, previous, save: (name, content) => saveFile(folder, name, content), log };
+    const ctx: ConnectorContext = {
+      property,
+      previous,
+      save: (name, content) => saveFile(folder, name, content),
+      log,
+      saveInscripcion: async ({ foja, numero, anio }) => {
+        await prisma.request.update({ where: { id: request.id }, data: { foja, inscripcionNumero: numero, inscripcionAnio: anio } });
+        await event(request.id, "INSCRIPCION", `Inscripción encontrada en el Conservador: foja ${foja} n° ${numero} año ${anio}.`);
+      },
+    };
     // Una empresa no se casa: no tiene sentido mandar al agente al Registro Civil.
     result =
       documentType.code === "MATRIMONIO" && propietarioRun && isCompanyRut(propietarioRun)

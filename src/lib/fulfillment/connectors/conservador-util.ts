@@ -80,3 +80,41 @@ export function caratulasFromHrefs(hrefs: string[]): string[] {
   }
   return [...out];
 }
+
+export type FilaIndice = { foja: string; numero: string; anio: number; nombre: string; direccion: string; naturaleza: string };
+
+const STOP = new Set(["AV", "AVDA", "AVENIDA", "CALLE", "PASAJE", "PSJE", "PJE", "CAMINO", "LOS", "LAS", "DEL", "DE", "LA", "EL"]);
+const words = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .split(" ")
+    .filter(Boolean);
+
+/**
+ * ¿La dirección del Índice es la del rol? El SII abrevia ("AV.APOQUINDO 4501 LC 1") y el Conservador escribe
+ * completo ("AVENIDA APOQUINDO 4501 LOCAL 1"): basta con el número de calle y una palabra del nombre de la calle.
+ */
+export function mismaDireccion(sii: string, indice: string): boolean {
+  const a = words(sii);
+  const numIdx = a.findIndex((w) => /^\d+$/.test(w));
+  if (numIdx < 1) return false;
+  const numero = a[numIdx];
+  const calle = a.slice(0, numIdx).filter((w) => w.length >= 3 && !STOP.has(w));
+  const b = words(indice);
+  return b.includes(numero) && calle.some((w) => b.includes(w));
+}
+
+/** Inscripciones del Índice que corresponden al rol: misma dirección y el propietario no figura como vendedor. */
+export function candidatas(filas: FilaIndice[], direccionSii: string): FilaIndice[] {
+  const out = filas.filter((f) => mismaDireccion(direccionSii, f.direccion) && !/vendedor|tradente/i.test(f.naturaleza));
+  const seen = new Set<string>();
+  return out.filter((f) => {
+    const k = `${f.foja}-${f.numero}-${f.anio}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
