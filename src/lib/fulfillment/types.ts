@@ -11,6 +11,8 @@ export type PropertyRef = {
   inscripcionNumero: string | null;
   inscripcionAnio: number | null;
   propietarioRun: string | null;
+  /** Nombre o razón social del propietario: con él se busca la inscripción en el Índice del Conservador. */
+  propietarioNombre?: string | null;
 };
 
 /** Trámite que quedó abierto en el emisor en un intento anterior (p. ej., una compra del Conservador). */
@@ -28,6 +30,8 @@ export type ConnectorContext = {
   /** Guarda un archivo en la carpeta de la solicitud y devuelve su ruta relativa. */
   save: (name: string, content: Uint8Array | string) => Promise<string>;
   log: (message: string) => void;
+  /** Guarda en la solicitud la inscripción encontrada (foja, número y año), para los demás documentos. */
+  saveInscripcion?: (i: { foja: string; numero: string; anio: number }) => Promise<void>;
 };
 
 export type ConnectorResult =

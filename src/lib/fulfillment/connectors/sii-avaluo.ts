@@ -69,6 +69,15 @@ export async function ownerRut(comuna: string, manzana: string, predio: string):
   return bien?.rutdv?.trim() || null;
 }
 
+/** Dirección del rol según el SII, o null si no la encuentra. */
+export async function siiDireccion(comuna: string, manzana: string, predio: string): Promise<string | null> {
+  const code = await siiComunaCode(comuna);
+  if (!code) return null;
+  const rol = { comunaCnp: code, manzanaCnp: Number(manzana), predioCnp: Number(predio) };
+  const [bien] = await call<SiiBienRaiz[]>("bienes-raices/buscar/por-rol", { action: "BusquedaSC", bienesRaices: rol });
+  return bien?.direccion?.trim() || null;
+}
+
 export const siiAvaluo: Connector = {
   documentCode: "AVALUO_DETALLADO",
   name: "SII · Certificado de avalúo fiscal",
