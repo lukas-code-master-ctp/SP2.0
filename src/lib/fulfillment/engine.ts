@@ -238,10 +238,10 @@ async function obtain(
     try {
       const result = await withTimeout(fixed.obtain(ctx), fixed.timeoutMs ?? CONNECTOR_TIMEOUT_MS);
       // Esperar un pago o al emisor no es una falla: el agente no tiene nada que hacer ahí.
-      if (result.status === "OBTENIDO" || isWaiting(result) || !agentDoc) return result;
+      if (result.status === "OBTENIDO" || isWaiting(result) || !agentDoc || fixed.noAgent) return result;
       ctx.log(`El conector fijo no lo logró (${result.detail}); entra el agente.`);
     } catch (e) {
-      if (!agentDoc) throw e;
+      if (!agentDoc || fixed.noAgent) throw e;
       ctx.log(`El conector fijo falló (${e instanceof Error ? e.message : e}); entra el agente.`);
     }
   }

@@ -56,6 +56,8 @@ export type Connector = {
   name: string;
   /** Tope de tiempo del intento; por defecto el del motor. Para sitios lentos (el SERVIU tarda minutos). */
   timeoutMs?: number;
+  /** El agente de IA no entra como respaldo (p. ej., el Conservador: tampoco puede pagar y taparía el motivo real). */
+  noAgent?: boolean;
   /** Lanza un error si falla de forma reintentable (sitio caído, timeout, respuesta inesperada). */
   obtain: (ctx: ConnectorContext) => Promise<ConnectorResult>;
 };

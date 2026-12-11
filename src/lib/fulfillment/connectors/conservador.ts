@@ -43,6 +43,7 @@ function conservador(documentCode: keyof typeof TRAMITES): Connector {
     documentCode,
     name: `Conservador de Santiago · ${tramite.nombre}`,
     timeoutMs: 8 * MIN,
+    noAgent: true,
     obtain: (ctx) => serialized(() => obtain(documentCode, ctx)),
   };
 }
