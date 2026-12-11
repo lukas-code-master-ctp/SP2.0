@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireOnboardedUser } from "@/lib/auth";
 import { getOwnedRequest } from "@/lib/requests";
 import { formatCLP } from "@/lib/money";
-import { ArrowRight, Download, FileText, Sparkles } from "lucide-react";
+import { ArrowRight, Download, ExternalLink, FileText, Sparkles } from "lucide-react";
 import { ItemStatusBadge, RequestStatusBadge } from "@/components/StatusBadge";
 import { SuccessCheck } from "@/components/motion/SuccessCheck";
 import { summarize, summarizeEvent } from "@/lib/summary";
@@ -26,8 +26,13 @@ export default async function RequestDetail({
   const paidOrLater = r.status !== "BORRADOR" && r.status !== "PENDIENTE_PAGO" && r.status !== "CANCELADA";
   const fetching = r.status === "PAGADA" || r.status === "EN_PROCESO";
   const working = fetching && selectedItems.some((i) => ["PENDIENTE", "OBTENIENDO", "FALLIDO"].includes(i.status));
+  // Esperando el pago del cliente o al emisor: el motor ya tiene programada la próxima revisión.
+  const waiting = (s: string) => s === "ESPERANDO_PAGO" || s === "EN_EMISOR";
   const canRetry =
-    fetching && !selectedItems.some((i) => i.status === "OBTENIENDO") && selectedItems.some((i) => i.status !== "OBTENIDO");
+    fetching &&
+    !selectedItems.some((i) => i.status === "OBTENIENDO") &&
+    selectedItems.some((i) => i.status !== "OBTENIDO" && i.status !== "NO_APLICA" && !waiting(i.status));
+  const now = new Date();
 
   return (
     <>
@@ -90,6 +95,22 @@ export default async function RequestDetail({
                     <span className="font-medium text-brand-900">{i.documentType.name}</span>
                   )}
                   {i.detail && <p className="mt-0.5 text-xs text-slate-500">{summarize(i.detail)}</p>}
+                  {i.status === "ESPERANDO_PAGO" && i.paymentUrl && i.paymentExpiresAt && i.paymentExpiresAt > now && (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <p>
+                        El emisor solo recibe el pago de sus derechos
+                        {i.paymentAmount ? <> (<strong>{formatCLP(i.paymentAmount)}</strong>)</> : null} con cuenta bancaria, en el
+                        portal de la Tesorería. Págalo con tu banco antes de las{" "}
+                        <strong>
+                          {i.paymentExpiresAt.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" })}
+                        </strong>{" "}
+                        de hoy y nosotros seguimos con el resto.
+                      </p>
+                      <a href={i.paymentUrl} target="_blank" rel="noopener noreferrer" className="btn-primary mt-3 inline-flex">
+                        Pagar en Tesorería <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                      </a>
+                    </div>
+                  )}
                 </div>
                 <ItemStatusBadge status={i.status} />
               </li>

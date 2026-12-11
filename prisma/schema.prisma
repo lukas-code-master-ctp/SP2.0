@@ -38,6 +38,8 @@ enum ItemStatus {
   REQUIERE_ACCION // falta un dato, hay captcha o aún no hay conector: lo resuelve una persona
   FALLIDO
   NO_APLICA // el emisor no tiene ese registro (p. ej., el propietario no tiene matrimonio inscrito)
+  ESPERANDO_PAGO // el emisor solo acepta pago bancario: el cliente paga los derechos con el enlace (paymentUrl)
+  EN_EMISOR // pagado; el emisor está preparando el documento (p. ej., carátula del Conservador en proceso)
 }
 
 enum PaymentStatus {
@@ -190,6 +192,12 @@ model RequestItem {
   attempts       Int          @default(0)
   startedAt      DateTime?
   finishedAt     DateTime?
+  // Trámite en el sitio del emisor (p. ej., compra del Conservador) y su pago, que hace el cliente.
+  externalRef      String?
+  paymentUrl       String?
+  paymentAmount    Int?
+  paymentExpiresAt DateTime?
+  externalSince    DateTime? // cuándo se creó el primer trámite: para no esperar para siempre
 }
 
 model Payment {

@@ -32,3 +32,25 @@ export function requestReadyEmail(to: string, number: number, requestId: string)
     text: `Ya puedes ver y descargar los documentos de tu solicitud en ${appUrl()}/app/solicitudes/${requestId}`,
   };
 }
+
+const clp = (n: number) => `$${n.toLocaleString("es-CL")}`;
+
+export function issuerPaymentEmail(
+  to: string,
+  number: number,
+  requestId: string,
+  docName: string,
+  amount: number | null,
+  expiresAt: Date,
+): Email {
+  const hasta = expiresAt.toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" });
+  return {
+    to,
+    subject: `Solicitud #${number}: falta pagar los derechos del Conservador`,
+    text:
+      `Para obtener "${docName}" el Conservador cobra sus derechos${amount ? ` (${clp(amount)})` : ""} solo con transferencia ` +
+      `desde una cuenta bancaria, por el portal de la Tesorería.\n` +
+      `Págalos con el botón de tu solicitud antes del ${hasta}: ${appUrl()}/app/solicitudes/${requestId}\n` +
+      `Apenas se acredite el pago seguimos solos con el trámite.`,
+  };
+}
