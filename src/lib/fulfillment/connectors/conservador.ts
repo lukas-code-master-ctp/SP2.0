@@ -32,6 +32,14 @@ const MAX_DIAS_PAGO = 7;
 /** Desde qué año se busca la inscripción en el Índice (es lo más antiguo que ofrece el sitio). */
 const PRIMER_ANIO_INDICE = 1945;
 type Inscripcion = { foja: string; numero: string; anio: number };
+/**
+ * El Índice corta con "Ha excedido el límite de peticiones" tras unas pocas búsquedas seguidas (visto el 2026-12-12):
+ * se busca de a pocos años por intento, con pausa entre búsquedas, y se sigue en el próximo intento.
+ */
+const BUSQUEDAS_POR_INTENTO = 6;
+const PAUSA_BUSQUEDA_MS = 20_000;
+/** Año por el que sigue la búsqueda de cada solicitud. */
+const siguienteAnio = new Map<number, number>();
 /** Inscripciones ya encontradas por solicitud: dominio y GP comparten la búsqueda. */
 const encontradas = new Map<number, Inscripcion>();
 /** Cuántos días se espera al Conservador después del pago. */
@@ -50,8 +58,8 @@ function conservador(documentCode: keyof typeof TRAMITES): Connector {
   return {
     documentCode,
     name: `Conservador de Santiago · ${tramite.nombre}`,
-    // La búsqueda en el Índice recorre los años uno a uno.
-    timeoutMs: 20 * MIN,
+    // Hasta 6 búsquedas en el Índice con 20 s de pausa, más la compra.
+    timeoutMs: 10 * MIN,
     noAgent: true,
     obtain: (ctx) => serialized(() => obtain(documentCode, ctx)),
   };
@@ -238,12 +246,25 @@ async function obtain(documentCode: string, { property, previous, save, log, sav
       await comunaSelect.selectOption(comunaValue);
       const anioSelect = form.getByLabel(/A[ñn]o/i);
 
-      for (let anio = new Date().getFullYear(); anio >= PRIMER_ANIO_INDICE; anio--) {
+      const desde = siguienteAnio.get(property.requestNumber) ?? new Date().getFullYear();
+      const seguir = (anio: number, detail: string, recheckMs: number): ConnectorResult => {
+        siguienteAnio.set(property.requestNumber, anio);
+        return { status: "EN_EMISOR", detail, externalRef: "", recheckMs };
+      };
+      for (let anio = desde, n = 0; anio >= PRIMER_ANIO_INDICE; anio--, n++) {
+        if (n >= BUSQUEDAS_POR_INTENTO) {
+          return seguir(anio, `Buscando la inscripción en el Índice del Conservador (vamos en ${anio}).`, 5 * MIN);
+        }
+        if (n > 0) await page.waitForTimeout(PAUSA_BUSQUEDA_MS);
         await anioSelect.selectOption(String(anio));
         const done = page.waitForResponse((r) => r.url().includes("/api/v1/propiedad/indice/"), { timeout: 60_000 }).catch(() => null);
         await page.getByRole("button", { name: /^Buscar$/ }).last().click();
         await done;
         await page.waitForTimeout(1_000);
+        if (await page.getByText(/excedido el l[ií]mite de peticiones/i).first().isVisible().catch(() => false)) {
+          log(`Conservador: el Índice pidió esperar (límite de búsquedas) en ${anio}`);
+          return seguir(anio, `Buscando la inscripción en el Índice del Conservador (vamos en ${anio}).`, 30 * MIN);
+        }
         const filas: FilaIndice[] = await page.$$eval("table tbody tr", (trs) =>
           trs.map((tr) => {
             const td = [...tr.querySelectorAll("th, td")].map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim());
@@ -253,6 +274,7 @@ async function obtain(documentCode: string, { property, previous, save, log, sav
         const match = candidatas(filas.filter((f) => /^\d+$/.test(f.foja) && f.anio === anio), direccion);
         if (match.length === 1) {
           const m = match[0];
+          siguienteAnio.delete(property.requestNumber);
           log(`Conservador: inscripción encontrada foja ${m.foja} n° ${m.numero} año ${m.anio} (${m.direccion})`);
           return { foja: m.foja, numero: m.numero, anio: m.anio };
         }
@@ -262,6 +284,7 @@ async function obtain(documentCode: string, { property, previous, save, log, sav
         }
         await page.getByRole("button", { name: /Cerrar resultados/i }).click({ timeout: 3_000 }).catch(() => undefined);
       }
+      siguienteAnio.delete(property.requestNumber);
       await snap("indice");
       return {
         status: "REQUIERE_ACCION",
