@@ -61,3 +61,25 @@ describe("disponibilidad", () => {
     expect(disponibilidad("GP_30", "NUNOA")).toEqual(disponibilidad("GP_30", "Ñuñoa"));
   });
 });
+
+import { disponibilidadSolicitud, faltanDatos } from "./index";
+
+describe("documentos del Conservador según los datos de la solicitud", () => {
+  const vacio = { foja: null, inscripcionNumero: null, inscripcionAnio: null, propietarioNombre: null };
+
+  it("bloquea el dominio vigente sin foja ni nombre, con aviso para completarlos", () => {
+    const d = disponibilidadSolicitud("DOMINIO_VIGENTE", "Las Condes", vacio);
+    expect(d.estado).toBe("NO_DISPONIBLE");
+    expect(faltanDatos(d)).toBe(true);
+  });
+
+  it("lo desbloquea con la foja completa, o con el nombre en el Conservador de Santiago", () => {
+    const conFoja = { ...vacio, foja: "123", inscripcionNumero: "456", inscripcionAnio: 2010 };
+    expect(disponibilidadSolicitud("GP_30", "Las Condes", conFoja).estado).toBe("DISPONIBLE");
+    expect(disponibilidadSolicitud("GP_30", "Las Condes", { ...vacio, propietarioNombre: "Juan Pérez" }).estado).toBe("DISPONIBLE");
+  });
+
+  it("no toca los demás documentos", () => {
+    expect(disponibilidadSolicitud("AVALUO_DETALLADO", "Las Condes", vacio).estado).toBe("DISPONIBLE");
+  });
+});

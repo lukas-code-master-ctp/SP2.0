@@ -8,7 +8,7 @@ import { FormError, SubmitButton, cx } from "@/components/ui";
 import { formatCLP } from "@/lib/money";
 import { computeTotals } from "@/lib/requirements";
 
-/** `blocked`: motivo por el que no se puede obtener en línea en esta comuna (null si se puede). */
+/** `blocked`: motivo por el que no se puede pedir (no está en línea en la comuna o faltan datos); null si se puede. */
 type Item = { id: string; name: string; description: string; issuer: string; price: number; selected: boolean; blocked: string | null };
 type Props = { requestId: string; items: Item[]; report: { name: string; price: number; included: boolean } };
 
@@ -86,7 +86,7 @@ export function DocumentSelection({ requestId, items, report }: Props) {
           {blocked.length > 0 && (
             <>
               <p className="border-y border-cloud bg-mist px-5 py-3 text-sm text-slate-600 sm:px-6">
-                No se pueden obtener a distancia en esta comuna ({blocked.length}). No se pueden pedir por ahora.
+                Bloqueados ({blocked.length}). No se pueden pedir por ahora; el motivo va en cada uno.
               </p>
               <ul className="divide-y divide-cloud">
                 {blocked.map((i) => (
