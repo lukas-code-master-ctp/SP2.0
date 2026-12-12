@@ -5,6 +5,7 @@
 import { CONSERVADORES, type Conservador } from "./conservadores";
 import { MUNICIPAL, type DocMunicipal } from "./municipal";
 import type { Disponibilidad } from "./tipos";
+import { inCbrsJurisdiction } from "../fulfillment/connectors/conservador-util";
 
 export type { Disponibilidad, Estado } from "./tipos";
 
@@ -67,3 +68,35 @@ export function disponibilidad(documentCode: string, comuna: string): Disponibil
 
   return noDisponible("Documento sin regla de disponibilidad.");
 }
+
+/** Datos de la inscripción que trae la solicitud. */
+export type DatosInscripcion = {
+  foja: string | null;
+  inscripcionNumero: string | null;
+  inscripcionAnio: number | null;
+  propietarioNombre: string | null;
+};
+
+/** Documentos del Conservador que se piden con la foja, número y año de la inscripción de dominio. */
+const CON_INSCRIPCION = new Set(["DOMINIO_VIGENTE", "GP_30", "TITULOS_ANTERIORES"]);
+
+export const FALTA_INSCRIPCION =
+  "Para pedirlo necesitamos la foja, número y año de la inscripción en el Conservador. Agrégalos abajo para desbloquearlo.";
+export const FALTA_INSCRIPCION_O_NOMBRE =
+  "Para pedirlo necesitamos la foja, número y año de la inscripción, o el nombre del propietario para buscarla. Agrégalos abajo para desbloquearlo.";
+
+/**
+ * Disponibilidad para una solicitud concreta: los documentos del Conservador se piden con la foja, número y año.
+ * En el Conservador de Santiago basta el nombre del propietario (el motor la busca en su Índice).
+ */
+export function disponibilidadSolicitud(documentCode: string, comuna: string, datos: DatosInscripcion): Disponibilidad {
+  const d = disponibilidad(documentCode, comuna);
+  if (bloqueado(d) || !CON_INSCRIPCION.has(documentCode)) return d;
+  if (datos.foja && datos.inscripcionNumero && datos.inscripcionAnio) return d;
+  const cbrs = inCbrsJurisdiction(comuna);
+  if (cbrs && datos.propietarioNombre) return d;
+  return noDisponible(cbrs ? FALTA_INSCRIPCION_O_NOMBRE : FALTA_INSCRIPCION);
+}
+
+/** ¿El bloqueo es por falta de datos de la inscripción (se desbloquea completándolos)? */
+export const faltanDatos = (d: Disponibilidad) => d.motivo === FALTA_INSCRIPCION || d.motivo === FALTA_INSCRIPCION_O_NOMBRE;

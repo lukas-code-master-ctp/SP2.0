@@ -8,7 +8,7 @@ import { requireOnboardedUser } from "@/lib/auth";
 import { normalizeRol } from "@/lib/rol";
 import { formatRut, isValidRut } from "@/lib/rut";
 import { computeTotals, resolveRequirements } from "@/lib/requirements";
-import { bloqueado, disponibilidad } from "@/lib/disponibilidad";
+import { bloqueado, disponibilidadSolicitud } from "@/lib/disponibilidad";
 import { getOwnedRequest, markRequestPaid, withRequestNumber } from "@/lib/requests";
 import { getPaymentProvider } from "@/lib/payments";
 import type { FormState } from "./auth";
@@ -83,7 +83,9 @@ export async function createRequest(_: FormState, formData: FormData): Promise<F
   const items = docIds.map((id, sortOrder) => ({
     documentTypeId: id,
     price: docById.get(id)?.price ?? 0,
-    selected: !bloqueado(disponibilidad(docById.get(id)?.code ?? "", comuna.name)),
+    selected: !bloqueado(
+      disponibilidadSolicitud(docById.get(id)?.code ?? "", comuna.name, { foja, inscripcionNumero, inscripcionAnio, propietarioNombre }),
+    ),
     sortOrder,
   }));
   const totals = computeTotals(items, false, procedure.reportPrice);
@@ -122,10 +124,12 @@ export async function checkout(_: FormState, formData: FormData): Promise<FormSt
 
   const selectedIds = new Set(formData.getAll("documents").map(String));
   const includeReport = formData.get("includeReport") === "on";
-  const blocked = request.items.filter((i) => bloqueado(disponibilidad(i.documentType.code, request.comuna.name)));
-  const blockedSelected = blocked.find((i) => selectedIds.has(i.id));
+  const blocked = request.items
+    .map((i) => ({ i, d: disponibilidadSolicitud(i.documentType.code, request.comuna.name, request) }))
+    .filter(({ d }) => bloqueado(d));
+  const blockedSelected = blocked.find(({ i }) => selectedIds.has(i.id));
   if (blockedSelected) {
-    return { error: `"${blockedSelected.documentType.name}" no se puede obtener a distancia en ${request.comuna.name}. Quítalo para continuar.` };
+    return { error: `"${blockedSelected.i.documentType.name}": ${blockedSelected.d.motivo}` };
   }
   const items = request.items.map((i) => ({ id: i.id, price: i.price, selected: selectedIds.has(i.id) }));
   if (!items.some((i) => i.selected) && !includeReport) {
@@ -182,4 +186,28 @@ export async function deleteRequest(formData: FormData): Promise<void> {
 
   revalidatePath("/app");
   redirect("/app");
+}
+
+const inscripcionSchema = newRequestSchema.pick({ foja: true, inscripcionNumero: true, inscripcionAnio: true, propietarioNombre: true });
+
+/** Completa la inscripción (o el nombre del propietario) de una solicitud aún sin pagar y desbloquea sus documentos. */
+export async function updateInscripcion(_: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireOnboardedUser();
+  const request = await getOwnedRequest(String(formData.get("requestId") ?? ""), user.id);
+  if (request.status !== "BORRADOR" && request.status !== "PENDIENTE_PAGO") redirect(`/app/solicitudes/${request.id}`);
+  const parsed = inscripcionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  const datos = parsed.data;
+  const partial = [datos.foja, datos.inscripcionNumero, datos.inscripcionAnio].filter(Boolean).length;
+  if (partial > 0 && partial < 3) return { error: "Completa la foja, el número y el año, o deja los tres vacíos." };
+  if (partial === 0 && !datos.propietarioNombre) return { error: "Ingresa la foja, número y año, o el nombre del propietario." };
+
+  const before = request.items.filter((i) => bloqueado(disponibilidadSolicitud(i.documentType.code, request.comuna.name, request)));
+  const unlocked = before.filter((i) => !bloqueado(disponibilidadSolicitud(i.documentType.code, request.comuna.name, datos)));
+  await prisma.$transaction([
+    prisma.request.update({ where: { id: request.id }, data: datos }),
+    prisma.requestItem.updateMany({ where: { id: { in: unlocked.map((i) => i.id) } }, data: { selected: true } }),
+  ]);
+  revalidatePath(`/app/solicitudes/${request.id}/documentos`);
+  return undefined;
 }

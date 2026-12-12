@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { requireOnboardedUser } from "@/lib/auth";
 import { getOwnedRequest } from "@/lib/requests";
 import { Steps } from "@/components/Steps";
-import { bloqueado, disponibilidad } from "@/lib/disponibilidad";
+import { bloqueado, disponibilidadSolicitud, faltanDatos } from "@/lib/disponibilidad";
+import { InscripcionForm } from "./InscripcionForm";
 import { DocumentSelection } from "./DocumentSelection";
 
 export default async function DocumentsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -18,10 +19,15 @@ export default async function DocumentsPage({ params }: { params: Promise<{ id: 
       <p className="mt-2 text-slate-600">
         {request.procedure.name} · Rol {request.rol}, {request.comuna.name}, {request.comuna.region.name}
       </p>
+      {request.items.some((i) => faltanDatos(disponibilidadSolicitud(i.documentType.code, request.comuna.name, request))) && (
+        <InscripcionForm requestId={request.id} />
+      )}
       <DocumentSelection
+        // Al completar la inscripción cambian los bloqueados: se rearma la selección con los recién desbloqueados.
+        key={[request.foja, request.inscripcionNumero, request.inscripcionAnio, request.propietarioNombre].join("|")}
         requestId={request.id}
         items={request.items.map((i) => {
-          const d = disponibilidad(i.documentType.code, request.comuna.name);
+          const d = disponibilidadSolicitud(i.documentType.code, request.comuna.name, request);
           return {
             id: i.id,
             name: i.documentType.name,
